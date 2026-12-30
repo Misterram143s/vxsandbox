@@ -208,7 +208,7 @@ func (s *Service) ensureTemplate(ctx context.Context) (*Template, error) {
 		CPUs:    s.cfg.CPUs,
 		Memory:  s.cfg.Memory,
 		Network: s.cfg.Network,
-		Args:    []string{"-c", "while true; do sleep 3600; done"},
+		Command: []string{"sh", "-c", "while true; do sleep 3600; done"},
 		Egress:  virtax.Egress{},
 	})
 	if err != nil {

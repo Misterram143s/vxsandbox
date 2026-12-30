@@ -225,7 +225,7 @@ func TestWhatAnEarlierRunLeftIsRemoved(t *testing.T) {
 		CPUs:    1,
 		Memory:  512 << 20,
 		Network: network,
-		Args:    []string{"-c", "sleep 3600"},
+		Command: []string{"sh", "-c", "sleep 3600"},
 	}); err != nil {
 		t.Fatalf("start the machine: %v", err)
 	}

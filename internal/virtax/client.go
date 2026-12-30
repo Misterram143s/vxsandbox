@@ -284,9 +284,10 @@ type MachineSpec struct {
 	CPUs    uint32
 	Memory  uint64
 	Network string
-	// Args run in place of the image's own command.
-	Args   []string
-	Egress Egress
+	// Command is what the machine runs, in place of the image's own command
+	// and arguments: the words after `--` in `vx machine create`.
+	Command []string
+	Egress  Egress
 }
 
 // Machine is a machine the cluster has placed.
@@ -301,7 +302,7 @@ func (c *Client) StartFromImage(ctx context.Context, disk string, spec MachineSp
 	start := &modelpb.Start{From: &modelpb.Start_Oci{Oci: &modelpb.FromOci{
 		Disk:   disk,
 		Size:   &modelpb.Size{Cpus: spec.CPUs, Memory: spec.Memory},
-		Inside: &modelpb.Inside{Run: &modelpb.Run{Args: spec.Args}},
+		Inside: &modelpb.Inside{Run: &modelpb.Run{Command: spec.Command}},
 	}}}
 	return c.create(ctx, start, spec)
 }
@@ -471,14 +472,28 @@ func (c *Client) RemoveMachine(ctx context.Context, machine string) ([]string, e
 	if err != nil && status.Code(err) != codes.NotFound && status.Code(err) != codes.FailedPrecondition {
 		return nil, fmt.Errorf("stop machine %s: %w", machine, err)
 	}
-	answer, err := c.machines.Remove(ctx, &ctrlmachine.RemoveRequest{Machine: machine})
-	if err != nil {
-		if status.Code(err) == codes.NotFound {
-			return nil, nil
+	// A machine the cluster has just captured a point of, or is still stopping,
+	// refuses to go for a moment: ask again rather than leave it behind.
+	var answer *ctrlmachine.RemoveAnswer
+	for attempt := 0; attempt < 10; attempt++ {
+		answer, err = c.machines.Remove(ctx, &ctrlmachine.RemoveRequest{Machine: machine})
+		if err == nil {
+			return answer.Left, nil
 		}
-		return nil, fmt.Errorf("remove machine %s: %w", machine, err)
+		switch status.Code(err) {
+		case codes.NotFound:
+			return nil, nil
+		case codes.FailedPrecondition:
+			select {
+			case <-ctx.Done():
+				return nil, fmt.Errorf("remove machine %s: %w", machine, err)
+			case <-time.After(300 * time.Millisecond):
+			}
+		default:
+			return nil, fmt.Errorf("remove machine %s: %w", machine, err)
+		}
 	}
-	return answer.Left, nil
+	return nil, fmt.Errorf("remove machine %s: it would not go: %w", machine, err)
 }
 
 // Result is what a command in a machine said.
